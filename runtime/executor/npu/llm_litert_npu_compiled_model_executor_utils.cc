@@ -718,7 +718,7 @@ absl::StatusOr<DrafterContext> DrafterContext::Create(
       auto mtp_compiled_model,
       CompiledModelWrapper::Create(env, mtp_drafter_model.Get(),
                                    litert::HwAccelerators::kCpu));
-  return CreateWithCompiledModel(std::move(mtp_compiled_model),
+  return CreateWithCompiledModel(env, std::move(mtp_compiled_model),
                                  mtp_drafter_model, context_groups);
 }
 
@@ -733,12 +733,12 @@ absl::StatusOr<DrafterContext> DrafterContext::Create(
   LITERT_ASSIGN_OR_RETURN(
       auto mtp_compiled_model,
       CompiledModelWrapper::Create(env, mtp_drafter_model.Get(), options));
-  return CreateWithCompiledModel(std::move(mtp_compiled_model),
+  return CreateWithCompiledModel(env, std::move(mtp_compiled_model),
                                  mtp_drafter_model, context_groups);
 }
 
 absl::StatusOr<DrafterContext> DrafterContext::CreateWithCompiledModel(
-    ::litert::CompiledModel mtp_compiled_model,
+    ::litert::Environment& env, ::litert::CompiledModel mtp_compiled_model,
     const litert::Model& mtp_drafter_model,
     absl::Span<const NpuContextGroup> context_groups) {
   // Input buffers are shared between context groups whenever the input has
@@ -821,8 +821,11 @@ absl::StatusOr<DrafterContext> DrafterContext::CreateWithCompiledModel(
       auto output_names,
       mtp_compiled_model.GetSignatureOutputNames(first_signature));
   for (absl::string_view output_name : output_names) {
-    LITERT_ASSIGN_OR_RETURN(auto out_buf, mtp_compiled_model.CreateOutputBuffer(
-                                              first_signature, output_name));
+    // The drafter's outputs (logits, activations) are read on the CPU after
+    // every drafter step.
+    LITERT_ASSIGN_OR_RETURN(
+        auto out_buf, CreateCpuReadableOutputBuffer(env, mtp_compiled_model,
+                                                     first_signature, output_name));
     mtp_output_buffers.insert_or_assign(output_name, std::move(out_buf));
   }
 

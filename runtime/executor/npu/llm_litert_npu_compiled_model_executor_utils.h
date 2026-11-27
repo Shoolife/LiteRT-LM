@@ -391,6 +391,36 @@ int FindMaxIndexSse2Int16(const int16_t* data, int size);
 int FindMaxIndexSse2Int8(const int8_t* data, int size);
 #endif
 
+// Creates an output buffer that the CPU reads after every inference (logits,
+// last-layer activations, KV cache slices, drafter outputs).
+//
+// On Google Tensor the default output buffer type maps to uncached device
+// memory, so every CPU read of e.g. the 262k-entry logits row costs several
+// milliseconds. When the model reports kDmaBuf as a supported output type, a
+// managed (CPU-cached) DMA-BUF of the required size is created instead. Falls
+// back to the default buffer if DMA-BUF is not supported or allocation fails,
+// so behavior on other accelerators is unchanged.
+inline ::litert::Expected<::litert::TensorBuffer> CreateCpuReadableOutputBuffer(
+    ::litert::Environment& env, ::litert::CompiledModel& model,
+    absl::string_view signature, absl::string_view output_name) {
+  LITERT_ASSIGN_OR_RETURN(auto buffer,
+                          model.CreateOutputBuffer(signature, output_name));
+  auto requirements = model.GetOutputBufferRequirements(signature, output_name);
+  if (!requirements) return buffer;
+  auto supported = requirements->SupportedTypes();
+  if (!supported ||
+      std::find(supported->begin(), supported->end(),
+                ::litert::TensorBufferType::kDmaBuf) == supported->end()) {
+    return buffer;
+  }
+  LITERT_ASSIGN_OR_RETURN(auto tensor_type, buffer.TensorType());
+  LITERT_ASSIGN_OR_RETURN(size_t size, requirements->BufferSize());
+  auto cached = ::litert::TensorBuffer::CreateManaged(
+      env, ::litert::TensorBufferType::kDmaBuf, tensor_type, size);
+  if (!cached) return buffer;
+  return std::move(*cached);
+}
+
 // Generic function to find the index of the maximum value in a TensorBuffer.
 // Uses NEON optimizations if available.
 template <typename T>
@@ -629,7 +659,7 @@ struct DrafterContext {
 
  private:
   static absl::StatusOr<DrafterContext> CreateWithCompiledModel(
-      ::litert::CompiledModel mtp_compiled_model,
+      ::litert::Environment& env, ::litert::CompiledModel mtp_compiled_model,
       const litert::Model& mtp_drafter_model,
       absl::Span<const NpuContextGroup> context_groups);
 };

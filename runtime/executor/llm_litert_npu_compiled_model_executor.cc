@@ -349,7 +349,8 @@ LlmLiteRtNpuCompiledModelExecutor::AllocateTextDecoderBuffers(
         absl::StartsWith(output_name, kv_cache_slice_v_root_name) ||
         absl::StartsWith(output_name, kv_cache_slice_c_root_name)) {
       LITERT_ASSIGN_OR_RETURN(auto slice_buf,
-                              text_decoder_compiled_model.CreateOutputBuffer(
+                              CreateCpuReadableOutputBuffer(
+                                  env, text_decoder_compiled_model,
                                   decode_signature, output_name));
       decode_output_kv_cache_slice_buffers.insert_or_assign(
           output_name, std::move(slice_buf));
@@ -372,7 +373,8 @@ LlmLiteRtNpuCompiledModelExecutor::AllocateTextDecoderBuffers(
           absl::StartsWith(output_name, kv_cache_slice_v_root_name) ||
           absl::StartsWith(output_name, kv_cache_slice_c_root_name)) {
         LITERT_ASSIGN_OR_RETURN(auto slice_buf,
-                                text_decoder_compiled_model.CreateOutputBuffer(
+                                CreateCpuReadableOutputBuffer(
+                                    env, text_decoder_compiled_model,
                                     verify_signature, output_name));
         verify_output_kv_cache_slice_buffers.insert_or_assign(
             output_name, std::move(slice_buf));
@@ -501,15 +503,16 @@ LlmLiteRtNpuCompiledModelExecutor::CreateTextDecoderInferenceContext(
       if (name == TextDecoderSignatures::kDecodeLogitsOutput) {
         LITERT_ASSIGN_OR_RETURN(
             auto out_buf,
-            text_decoder_compiled_model.CreateOutputBuffer(
-                decode_signature, TextDecoderSignatures::kDecodeLogitsOutput));
+            CreateCpuReadableOutputBuffer(
+                env, text_decoder_compiled_model, decode_signature,
+                TextDecoderSignatures::kDecodeLogitsOutput));
         decode_output_buffers.insert_or_assign(
             TextDecoderSignatures::kDecodeLogitsOutput, std::move(out_buf));
       } else if (name == TextDecoderSignatures::kLastLayerActivationsOutput) {
         LITERT_ASSIGN_OR_RETURN(
             auto out_buf,
-            text_decoder_compiled_model.CreateOutputBuffer(
-                decode_signature,
+            CreateCpuReadableOutputBuffer(
+                env, text_decoder_compiled_model, decode_signature,
                 TextDecoderSignatures::kLastLayerActivationsOutput));
         decode_output_buffers.insert_or_assign(
             TextDecoderSignatures::kLastLayerActivationsOutput,
@@ -553,15 +556,16 @@ LlmLiteRtNpuCompiledModelExecutor::CreateTextDecoderInferenceContext(
       if (name == TextDecoderSignatures::kDecodeLogitsOutput) {
         LITERT_ASSIGN_OR_RETURN(
             auto out_buf,
-            text_decoder_compiled_model.CreateOutputBuffer(
-                verify_signature, TextDecoderSignatures::kDecodeLogitsOutput));
+            CreateCpuReadableOutputBuffer(
+                env, text_decoder_compiled_model, verify_signature,
+                TextDecoderSignatures::kDecodeLogitsOutput));
         verify_output_buffers.insert_or_assign(
             TextDecoderSignatures::kDecodeLogitsOutput, std::move(out_buf));
       } else if (name == TextDecoderSignatures::kLastLayerActivationsOutput) {
         LITERT_ASSIGN_OR_RETURN(
             auto out_buf,
-            text_decoder_compiled_model.CreateOutputBuffer(
-                verify_signature,
+            CreateCpuReadableOutputBuffer(
+                env, text_decoder_compiled_model, verify_signature,
                 TextDecoderSignatures::kLastLayerActivationsOutput));
         verify_output_buffers.insert_or_assign(
             TextDecoderSignatures::kLastLayerActivationsOutput,
