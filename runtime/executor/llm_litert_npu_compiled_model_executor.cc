@@ -2625,38 +2625,33 @@ LlmLiteRtNpuCompiledModelExecutor::PerformRejectionSampling(
           verifier_logits_buffer, ::litert::TensorBuffer::LockMode::kRead));
   const uint8_t* base_ptr = static_cast<const uint8_t*>(lock_and_addr.second);
 
-  // Log all sampled tokens from the verifier for transparency.
-  std::vector<int> all_verifier_sampled;
-  all_verifier_sampled.reserve(draft_tokens.size() + 1);
-  for (int i = 0; i < draft_tokens.size() + 1; ++i) {
+  // Greedy verification: sample the verifier's logits one position at a time
+  // and stop at the first mismatch. Each position is a full vocabulary row
+  // (262k entries for Gemma 4), so reading only the positions that are needed
+  // saves up to `draft_tokens.size()` row scans per cycle. The result is
+  // identical to sampling every position up front.
+  for (int i = 0; i <= static_cast<int>(draft_tokens.size()); ++i) {
     LITERT_ASSIGN_OR_RETURN(
         int sampled_token,
         SampleLogitsSliceFromLockedPtr(
             tensor_type.ElementType(), base_ptr, i, vocab_size, element_size,
             npu_config_.enable_neon_for_npu_greedy_sampling.value_or(false)));
-    all_verifier_sampled.push_back(sampled_token);
-  }
-  NPU_EXECUTOR_LOG(INFO) << "    [RS] Verifier Sampled Tokens: ["
-                         << absl::StrJoin(all_verifier_sampled, ", ") << "]";
-
-  for (int i = 0; i < draft_tokens.size(); ++i) {
-    int sampled_verifier_token = all_verifier_sampled[i];
-
+    if (i == static_cast<int>(draft_tokens.size())) {
+      // All draft tokens were accepted; the last position is the bonus token.
+      bonus_token_id = sampled_token;
+      break;
+    }
     NPU_EXECUTOR_LOG(INFO) << "    [RS] Step " << i << ": Drafter Token "
                            << draft_tokens[i] << " vs Verifier Sampled Token "
-                           << sampled_verifier_token;
-
-    if (sampled_verifier_token == draft_tokens[i]) {
+                           << sampled_token;
+    if (sampled_token == draft_tokens[i]) {
       num_accepted++;
     } else {
-      bonus_token_id = sampled_verifier_token;
+      bonus_token_id = sampled_token;
       break;
     }
   }
 
-  if (num_accepted == draft_tokens.size()) {
-    bonus_token_id = all_verifier_sampled[num_accepted];
-  }
   latency_stats_.mtp_num_draft_tokens += draft_tokens.size();
   latency_stats_.mtp_num_accepted_tokens += num_accepted;
 
